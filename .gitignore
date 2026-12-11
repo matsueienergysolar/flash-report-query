@@ -1,0 +1,4 @@
+updater/service-account.json
+updater/cache/
+updater/update.log
+__pycache__/

@@ -1,0 +1,67 @@
+name: 更新 FLASH_REPORT 查詢資料
+
+on:
+  schedule:
+    - cron: "7 * * * *"      # 每小時第 7 分（UTC）自動更新
+  workflow_dispatch:          # 可在 Actions 頁面手動按「Run workflow」
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: updater/requirements.txt
+
+      - name: 安裝套件
+        run: pip install -r updater/requirements.txt
+
+      - name: 還原報告快取（只下載新增或修改的檔案）
+        uses: actions/cache@v4
+        with:
+          path: updater/cache
+          key: drive-cache-${{ github.run_id }}
+          restore-keys: drive-cache-
+
+      - name: 寫入 Google 服務帳號金鑰
+        env:
+          SA_KEY: ${{ secrets.GDRIVE_SA_KEY }}
+        run: |
+          if [ -z "$SA_KEY" ]; then echo "::error::尚未設定 GDRIVE_SA_KEY（Settings → Secrets and variables → Actions）"; exit 1; fi
+          printf '%s' "$SA_KEY" > updater/service-account.json
+
+      - name: 從 Google Drive 抓報告並重建資料
+        run: python updater/update.py --config updater/config.json
+
+      - name: 移除金鑰
+        if: always()
+        run: rm -f updater/service-account.json
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

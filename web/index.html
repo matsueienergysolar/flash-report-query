@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>模組閃測快速查詢</title>
+<meta name="claude:search" content="太陽能模組閃測報告（Flash Report）的快速查詢工具，可嵌入 Wix 等網站使用。輸入或貼上序號、棧板號、櫃號即可查出每片模組的 Pm、Voc、Isc、FF、測試日期與所在報告，可依型號、報告與功率篩選並複製結果。黑白介面搭配薄荷綠強調色，類似序號查詢系統或庫存查詢器。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b0b0b);--ink:light-dark(#0b0b0b,#f4f4f4);--mut:light-dark(#5b5b5b,#a3a3a3);--line:light-dark(#e3e3e3,#262626);--mint:#b8f5d0;--mink:light-dark(#0b0b0b,#b8f5d0);--card:light-dark(#f6f6f6,#161616);--bad:light-dark(#c4161c,#ff7b7b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.num{font-family:"Space Grotesk","Noto Sans TC",sans-serif}
+.wrap{max-width:1240px;margin:0 auto;padding:0 clamp(16px,3vw,32px)}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 18px;border:2px solid var(--ink);background:var(--bg);border-radius:0;cursor:pointer;font-weight:600}
+button.pri{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:3px solid #2fb874;outline-offset:2px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.hero{background:var(--mint);color:#0b0b0b;padding:28px 0 26px}
+.hero h1{margin:0 0 4px;font-size:clamp(30px,5vw,48px);line-height:1.05}
+.hero p{margin:0 0 18px;color:#1f3b2b}
+.qrow{display:flex;gap:10px;flex-wrap:wrap}
+.qrow input{flex:1 1 320px;min-height:56px;padding:0 16px;border:2px solid #0b0b0b;background:#fff;color:#0b0b0b;font-size:18px;border-radius:0}
+.hero button{border-color:#0b0b0b;background:#fff;color:#0b0b0b;min-height:56px}
+.hero button.pri{background:#0b0b0b;color:#fff}
+.tabs{display:flex;gap:18px;margin-top:14px;font-size:14px;color:#1f3b2b;flex-wrap:wrap}
+.tabs label{display:flex;gap:6px;align-items:center;cursor:pointer}
+#batch{display:none;margin-top:10px}
+#batch textarea{width:100%;min-height:130px;padding:12px;border:2px solid #0b0b0b;background:#fff;color:#0b0b0b;border-radius:0}
+#load{font-size:14px;margin-top:10px;color:#1f3b2b}
+</style>
+<header class="hero">
+ <div class="wrap">
+  <h1>模組閃測快速查詢</h1>
+  <p id="sub">從 97 份 FLASH_REPORT 彙整：218,217 片模組、224 個櫃號</p>
+  <form id="qf" class="qrow" autocomplete="off">
+   <input id="q" type="search" placeholder="輸入序號、棧板號或櫃號（可只打一部分）" aria-label="查詢關鍵字">
+   <button class="pri" type="submit">查詢</button>
+   <button type="button" id="clr">清除</button>
+  </form>
+  <div class="tabs">
+   <label><input type="radio" name="mode" value="one" checked> 單筆／模糊查詢</label>
+   <label><input type="radio" name="mode" value="many"> 批次查詢（一行一個，精確比對）</label>
+  </div>
+  <div id="batch">
+   <textarea id="bq" placeholder="貼上多個序號、棧板號或櫃號，一行一個，也可直接從 Excel 複製一整欄"></textarea>
+  </div>
+  <div id="load">資料載入中…</div>
+  <noscript><p>請允許此網頁執行 JavaScript。</p></noscript>
+ </div>
+</header>
+
+<style>
+.flt{border-bottom:1px solid var(--line);padding:14px 0}
+.flt .wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px 14px;align-items:end}
+.flt label{display:grid;gap:4px;font-size:13px;color:var(--mut)}
+.flt select,.flt input{min-height:44px;padding:0 10px;border:1px solid var(--line);background:var(--bg);border-radius:0;width:100%}
+.flt .ck{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--ink);min-height:44px}
+.flt .ck input{width:20px;min-height:20px}
+</style>
+<section class="flt" aria-label="篩選條件">
+ <div class="wrap">
+  <label>型號<select id="fm"><option value="">全部型號</option></select></label>
+  <label>出現在報告<select id="ff"><option value="">全部報告</option></select></label>
+  <label>測試日期從<input id="d1" type="date"></label>
+  <label>到<input id="d2" type="date"></label>
+  <label>Pm 最低（W）<input id="p1" type="number" step="0.1" inputmode="decimal"></label>
+  <label>Pm 最高（W）<input id="p2" type="number" step="0.1" inputmode="decimal"></label>
+  <span class="ck"><input id="lo" type="checkbox"><label for="lo" style="display:inline;color:inherit;font-size:15px">只看低於標稱功率</label></span>
+ </div>
+</section>
+
+<style>
+.sum{padding:22px 0 8px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:1px;background:var(--line);border:1px solid var(--line)}
+.kpi{background:var(--bg);padding:14px 16px}
+.kpi b{display:block;font-family:"Space Grotesk",sans-serif;font-size:clamp(24px,3.4vw,34px);line-height:1.1}
+.kpi span{font-size:13px;color:var(--mut)}
+.kpi.hl{background:var(--mint);color:#0b0b0b}.kpi.hl span{color:#1f3b2b}
+#miss{margin:12px 0 0;padding:12px 14px;border:2px solid var(--bad);display:none}
+#miss b{color:var(--bad)}
+#miss code{font-size:13px}
+.grp{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.grp button{min-height:36px;padding:0 10px;font-size:13px;border-width:1px;font-weight:400}
+.grp button.on{background:var(--mint);color:#0b0b0b;border-color:#0b0b0b}
+</style>
+<section class="sum">
+ <div class="wrap">
+  <div class="kpis">
+   <div class="kpi hl"><b id="kN">—</b><span>符合片數</span></div>
+   <div class="kpi"><b id="kW">—</b><span>總功率 kW</span></div>
+   <div class="kpi"><b id="kA">—</b><span>平均 Pm（W）</span></div>
+   <div class="kpi"><b id="kMin">—</b><span>最低 Pm（W）</span></div>
+   <div class="kpi"><b id="kC">—</b><span>櫃數</span></div>
+   <div class="kpi"><b id="kLo">—</b><span>低於標稱</span></div>
+  </div>
+  <div id="miss"></div>
+  <div class="grp" id="grp" aria-label="依櫃號縮小範圍"></div>
+ </div>
+</section>
+
+<style>
+.res{padding:10px 0 40px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:10px}
+.bar .note{font-size:14px;color:var(--mut)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{font-size:13px;color:var(--mut);font-weight:600;cursor:pointer;user-select:none}
+th[data-s]::after{content:" ↕";opacity:.35}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.r{cursor:pointer}
+tr.r:hover td{background:var(--card)}
+td.bad{color:var(--bad);font-weight:600}
+.pg{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:12px;flex-wrap:wrap;font-size:14px}
+.pg button{min-height:40px}
+.empty{padding:40px 0;color:var(--mut);text-align:center}
+</style>
+<section class="res">
+ <div class="wrap">
+  <div class="bar">
+   <span class="note" id="rn">輸入條件後按「查詢」，或直接用上方篩選</span>
+   <span style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" id="cp">複製結果（貼到 Excel）</button></span>
+  </div>
+  <div class="scroll">
+   <table>
+    <thead><tr>
+     <th data-s="sn">序號</th><th data-s="pal">棧板號</th><th data-s="ctr">櫃號</th><th data-s="model">型號</th><th data-s="date">測試日期</th>
+     <th data-s="pm" class="n">Pm</th><th data-s="d" class="n">Pm-標稱</th><th data-s="voc" class="n">Voc</th><th data-s="isc" class="n">Isc</th><th data-s="ff" class="n">FF%</th><th>報告</th>
+    </tr></thead>
+    <tbody id="tb"></tbody>
+   </table>
+  </div>
+  <div class="empty" id="emp" hidden>沒有符合的模組</div>
+  <div class="pg" id="pg"></div>
+ </div>
+</section>
+
+<style>
+#dlg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:16px;z-index:9}
+#dlg .box{background:var(--bg);border:2px solid var(--ink);max-width:640px;width:100%;max-height:90vh;overflow:auto;padding:22px}
+#dlg h2{margin:0 0 12px;font-size:22px;overflow-wrap:anywhere}
+#dlg dl{display:grid;grid-template-columns:7em 1fr;gap:6px 12px;margin:0 0 16px;font-size:15px}
+#dlg dt{color:var(--mut)}
+#dlg dd{margin:0;overflow-wrap:anywhere}
+#dlg ul{margin:0 0 16px;padding-left:20px;font-size:14px}
+#dlg a{color:var(--ink);overflow-wrap:anywhere}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;font-size:14px;display:none;z-index:10}
+</style>
+<div id="dlg" role="dialog" aria-modal="true" aria-labelledby="dt"><div class="box"><h2 id="dt"></h2><dl id="dd"></dl><div style="font-size:13px;color:var(--mut);margin-bottom:6px">出現在這些報告</div><ul id="dfl"></ul><button type="button" id="dx">關閉</button></div></div>
+<div id="cpd" role="dialog" aria-modal="true" aria-labelledby="cpt" style="position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:16px;z-index:9"><div class="box" style="background:var(--bg);border:2px solid var(--ink);max-width:720px;width:100%;padding:22px"><h2 id="cpt" style="margin:0 0 8px;font-size:20px">按 Ctrl+C 複製，再貼到 Excel</h2><p style="margin:0 0 10px;font-size:14px;color:var(--mut)">這個網站不允許網頁直接寫入剪貼簿，結果已經全選好了。</p><textarea id="cpa" readonly style="width:100%;height:260px;font:13px/1.4 monospace;border:1px solid var(--line);background:var(--bg);color:var(--ink)"></textarea><div style="margin-top:12px"><button type="button" id="cpx">關閉</button></div></div></div>
+<div id="toast"></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+let P=[],F=[],SN=[],PID,PM,VOC,ISC,VM,IM,FF,FL=[],NOM,res=[],page=0,sortK=null,sortD=1,ctrSel='';
+const PER=100;
+let total=0,done=0;
+function loadScript(u){
+  return new Promise((ok,bad)=>{const s=document.createElement('script');s.src=u;s.charset='utf-8';s.async=false;
+    s.onload=()=>{done++;$('load').textContent='資料載入中… '+done+' / 7';ok()};
+    s.onerror=()=>bad(new Error('找不到 '+u.split('?')[0]+'（請確認 data 資料夾和 index.html 放在一起）'));
+    document.body.appendChild(s)});
+}
+let META=null;
+async function load(){
+  await loadScript('data/meta.js?t='+Date.now());
+  META=window.FQ_META||null;
+  const v=META&&META.v?'?v='+encodeURIComponent(META.v):'';
+  await Promise.all(['files','pallets','m0','m1','m2','m3'].map(n=>loadScript('data/'+n+'.js'+v)));
+  const fj=window.FQ_FILES,pc=window.FQ_P,ms=[0,1,2,3].map(i=>window['FQ_M'+i]);
+  ['FQ_FILES','FQ_P','FQ_M0','FQ_M1','FQ_M2','FQ_M3'].forEach(k=>{try{delete window[k]}catch(e){window[k]=null}});
+  F=fj;
+  P=pc.trim().split('\n').slice(1).map(l=>{const [pal,ctr,model,date]=l.split(',');return {pal,ctr,model,date,nom:+(model.match(/JKM(\d{3})/)||[0,0])[1]}});
+  let rows=[];for(const m of ms){const L=m.trim().split('\n');L.shift();rows=rows.concat(L);}
+  const n=rows.length;total=n;
+  PID=new Int32Array(n);PM=new Float32Array(n);VOC=new Float32Array(n);ISC=new Float32Array(n);VM=new Float32Array(n);IM=new Float32Array(n);FF=new Float32Array(n);NOM=new Float32Array(n);SN=new Array(n);FL=new Array(n);
+  for(let i=0;i<n;i++){const c=rows[i].split(',');SN[i]=c[0];PID[i]=+c[1];PM[i]=+c[2];VOC[i]=+c[3];ISC[i]=+c[4];VM[i]=+c[5];IM[i]=+c[6];FF[i]=+c[7];FL[i]=c[8];NOM[i]=P[PID[i]].nom;}
+  const models=[...new Set(P.map(p=>p.model).filter(Boolean))].sort();
+  $('fm').insertAdjacentHTML('beforeend',models.map(m=>`<option>${esc(m)}</option>`).join(''));
+  const fo=F.map((f,i)=>[f,i]).sort((a,b)=>a[0].t.localeCompare(b[0].t,'zh-Hant'));
+  $('ff').insertAdjacentHTML('beforeend',fo.map(([f,i])=>`<option value="${i}">${esc(f.t)}</option>`).join(''));
+  let up='';if(META&&META.updated){const d=new Date(META.updated);if(!isNaN(d))up='（資料更新於 '+d.toLocaleString('zh-TW',{hour12:false})+'）';}
+  $('load').textContent='已載入 '+n.toLocaleString()+' 片模組，可以開始查詢'+up;
+  $('sub').textContent='從 '+F.length+' 份 FLASH_REPORT 彙整：'+n.toLocaleString()+' 片模組、'+new Set(P.map(p=>p.ctr).filter(Boolean)).size+' 個櫃號';
+  try{const s=JSON.parse(localStorage.getItem('fq')||'null');if(s){$('q').value=s.q||'';}}catch(e){}
+  run();
+}
+function terms(){
+  if(document.querySelector('[name=mode]:checked').value==='many'){
+    return {many:[...new Set($('bq').value.split(/[\s,;\t]+/).map(s=>s.trim().toUpperCase()).filter(Boolean))]};
+  }
+  return {q:$('q').value.trim().toUpperCase()};
+}
+function run(){
+  if(!SN.length)return;
+  const t=terms(),m=$('fm').value,f=$('ff').value,d1=$('d1').value,d2=$('d2').value,p1=parseFloat($('p1').value),p2=parseFloat($('p2').value),lo=$('lo').checked;
+  try{localStorage.setItem('fq',JSON.stringify({q:$('q').value}))}catch(e){}
+  let set=null,found=new Set();
+  if(t.many){set=new Set(t.many);}
+  const fre=f===''?null:new RegExp('(^|;)'+f+'(;|$)');
+  const out=[];
+  for(let i=0;i<SN.length;i++){
+    const p=P[PID[i]];
+    if(set){
+      let hit=null;if(set.has(SN[i]))hit=SN[i];else if(set.has(p.pal))hit=p.pal;else if(set.has(p.ctr))hit=p.ctr;
+      if(!hit)continue;found.add(hit);
+    }else if(t.q){
+      if(!SN[i].includes(t.q)&&!p.pal.includes(t.q)&&!p.ctr.includes(t.q))continue;
+    }
+    if(m&&p.model!==m)continue;
+    if(fre&&!fre.test(FL[i]))continue;
+    if(d1&&(!p.date||p.date<d1))continue;
+    if(d2&&(!p.date||p.date>d2))continue;
+    if(!isNaN(p1)&&PM[i]<p1)continue;
+    if(!isNaN(p2)&&PM[i]>p2)continue;
+    if(lo&&!(PM[i]<NOM[i]))continue;
+    out.push(i);
+  }
+  res=out;page=0;ctrSel='';
+  if(sortK)doSort();
+  const ms=$('miss');
+  if(set){const nf=[...set].filter(x=>!found.has(x));
+    if(nf.length){ms.style.display='block';ms.innerHTML=`<b>${nf.length} 筆查無資料：</b> <code>${nf.slice(0,200).map(esc).join('、')}${nf.length>200?' …':''}</code>`;}else ms.style.display='none';
+  }else ms.style.display='none';
+  stats();groups();render();
+}
+function cur(){return ctrSel?res.filter(i=>P[PID[i]].ctr===ctrSel):res}
+function stats(){
+  const r=cur();let w=0,mn=Infinity,lo=0;const cs=new Set();
+  for(const i of r){w+=PM[i];if(PM[i]<mn)mn=PM[i];if(PM[i]<NOM[i])lo++;const c=P[PID[i]].ctr;if(c)cs.add(c);}
+  $('kN').textContent=r.length.toLocaleString();
+  $('kW').textContent=r.length?(w/1000).toLocaleString(undefined,{maximumFractionDigits:1}):'—';
+  $('kA').textContent=r.length?(w/r.length).toFixed(2):'—';
+  $('kMin').textContent=r.length?mn.toFixed(2):'—';
+  $('kC').textContent=r.length?cs.size:'—';
+  $('kLo').textContent=r.length?lo.toLocaleString():'—';
+}
+function groups(){
+  const c=new Map();for(const i of res){const k=P[PID[i]].ctr||'(無櫃號)';c.set(k,(c.get(k)||0)+1)}
+  const g=$('grp');
+  if(c.size<2||c.size>60){g.innerHTML='';return}
+  g.innerHTML='<button type="button" data-c="" class="on">全部櫃號</button>'+[...c].sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<button type="button" data-c="${esc(k)}">${esc(k)} · ${n}</button>`).join('');
+}
+const getv={sn:i=>SN[i],pal:i=>P[PID[i]].pal,ctr:i=>P[PID[i]].ctr,model:i=>P[PID[i]].model,date:i=>P[PID[i]].date,pm:i=>PM[i],d:i=>PM[i]-NOM[i],voc:i=>VOC[i],isc:i=>ISC[i],ff:i=>FF[i]};
+function doSort(){const g=getv[sortK];res.sort((a,b)=>{const x=g(a),y=g(b);return (x<y?-1:x>y?1:0)*sortD})}
+function render(){
+  const r=cur(),n=r.length,pages=Math.max(1,Math.ceil(n/PER));
+  if(page>=pages)page=pages-1;
+  const sl=r.slice(page*PER,page*PER+PER);
+  $('tb').innerHTML=sl.map(i=>{const p=P[PID[i]],d=PM[i]-NOM[i],fs=FL[i].split(';');
+    return `<tr class="r" data-i="${i}"><td>${esc(SN[i])}</td><td>${esc(p.pal)}</td><td>${esc(p.ctr||'—')}</td><td>${esc(p.model)}</td><td>${esc(p.date||'—')}</td><td class="n">${PM[i].toFixed(2)}</td><td class="n${d<0?' bad':''}">${(d>=0?'+':'')+d.toFixed(2)}</td><td class="n">${VOC[i].toFixed(2)}</td><td class="n">${ISC[i].toFixed(3)}</td><td class="n">${FF[i].toFixed(2)}</td><td>${fs.length} 份</td></tr>`}).join('');
+  $('emp').hidden=n>0;
+  $('rn').textContent=n?`共 ${n.toLocaleString()} 片，顯示第 ${(page*PER+1).toLocaleString()}–${Math.min(n,page*PER+PER).toLocaleString()} 片`:'沒有符合的模組';
+  $('pg').innerHTML=pages>1?`<button type="button" data-p="-1" ${page?'':'disabled'}>上一頁</button><span>${page+1} / ${pages}</span><button type="button" data-p="1" ${page<pages-1?'':'disabled'}>下一頁</button>`:'';
+}
+function detail(i){
+  const p=P[PID[i]];
+  $('dt').textContent=SN[i];
+  const rows=[['棧板號',p.pal],['櫃號',p.ctr||'—'],['型號',p.model],['測試日期',p.date||'—'],['Pm',PM[i].toFixed(3)+' W'],['Pm-標稱',(PM[i]-NOM[i]).toFixed(3)+' W'],['Voc',VOC[i].toFixed(3)+' V'],['Isc',ISC[i].toFixed(3)+' A'],['Vm',VM[i].toFixed(3)+' V'],['Im',IM[i].toFixed(3)+' A'],['FF',FF[i].toFixed(2)+' %']];
+  $('dd').innerHTML=rows.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('');
+  $('dfl').innerHTML=FL[i].split(';').map(x=>{const f=F[+x];return !f?'':/^https:\/\//.test(f.u)?`<li><a href="${esc(f.u)}" target="_blank" rel="noopener">${esc(f.t)}</a></li>`:`<li>${esc(f.t)}</li>`}).join('');
+  $('dlg').style.display='flex';$('dx').focus();
+}
+function toast(s){const t=$('toast');t.textContent=s;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',2200)}
+$('qf').addEventListener('submit',e=>{e.preventDefault();run()});
+$('clr').addEventListener('click',()=>{$('q').value='';$('bq').value='';['fm','ff','d1','d2','p1','p2'].forEach(k=>$(k).value='');$('lo').checked=false;run()});
+document.querySelectorAll('[name=mode]').forEach(r=>r.addEventListener('change',()=>{const b=r.value==='many'&&r.checked;if(!r.checked)return;$('batch').style.display=b?'block':'none';$('q').disabled=b;run()}));
+let bt;$('bq').addEventListener('input',()=>{clearTimeout(bt);bt=setTimeout(run,400)});
+['fm','ff','d1','d2','lo'].forEach(k=>$(k).addEventListener('change',run));
+['p1','p2'].forEach(k=>$(k).addEventListener('change',run));
+$('grp').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;ctrSel=b.dataset.c;page=0;document.querySelectorAll('#grp button').forEach(x=>x.classList.toggle('on',x===b));stats();render()});
+$('pg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;page+=+b.dataset.p;render();document.querySelector('.res').scrollIntoView({block:'start'})});
+document.querySelector('thead').addEventListener('click',e=>{const th=e.target.closest('th[data-s]');if(!th)return;const k=th.dataset.s;sortD=sortK===k?-sortD:1;sortK=k;doSort();page=0;render()});
+$('tb').addEventListener('click',e=>{const tr=e.target.closest('tr[data-i]');if(tr)detail(+tr.dataset.i)});
+$('dx').addEventListener('click',()=>$('dlg').style.display='none');
+$('cpx').addEventListener('click',()=>$('cpd').style.display='none');
+$('dlg').addEventListener('click',e=>{if(e.target.id==='dlg')$('dlg').style.display='none'});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('dlg').style.display='none';$('cpd').style.display='none'}});
+$('cp').addEventListener('click',async()=>{
+  const r=cur();if(!r.length){toast('沒有可複製的結果');return}
+  const max=50000,sl=r.slice(0,max);
+  const h='序號\t棧板號\t櫃號\t型號\t測試日期\tPm\tPm-標稱\tVoc\tIsc\tVm\tIm\tFF%\t報告';
+  const txt=h+'\n'+sl.map(i=>{const p=P[PID[i]];return [SN[i],p.pal,p.ctr,p.model,p.date,PM[i].toFixed(3),(PM[i]-NOM[i]).toFixed(3),VOC[i].toFixed(3),ISC[i].toFixed(3),VM[i].toFixed(3),IM[i].toFixed(3),FF[i].toFixed(2),FL[i].split(';').map(x=>F[+x]?F[+x].t:'').join(' | ')].join('\t')}).join('\n');
+  try{await navigator.clipboard.writeText(txt);toast(`已複製 ${sl.length.toLocaleString()} 片${r.length>max?'（上限 5 萬片）':''}，可直接貼到 Excel`)}catch(e){const a=$('cpa');a.value=sl.length>5000?txt.split('\n').slice(0,5001).join('\n'):txt;$('cpt').textContent=sl.length>5000?'按 Ctrl+C 複製前 5,000 片，再貼到 Excel':'按 Ctrl+C 複製，再貼到 Excel';$('cpd').style.display='flex';a.focus();a.select()}
+});
+load().catch(e=>{$('load').textContent='資料載入失敗：'+e.message});
+}
+</script>
+</body>
+</html>

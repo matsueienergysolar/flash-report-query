@@ -3,7 +3,7 @@
 FLASH_REPORT 自動更新程式
 
 1. 用 Google 服務帳號讀取指定的 Drive 資料夾（含所有子資料夾）
-2. 找出檔名含 FLASH_REPORT 的 Excel 檔（.xlsx / .xls / Google 試算表）
+2. 找出所有 Excel 檔（.xlsx / .xls / Google 試算表），只採用含閃測資料（SN / PM 欄位）的檔案
 3. 只下載新增或有修改的檔案（快取在 cache/ 目錄）
 4. 解析每片模組的閃測數據，依序號去重
 5. 重新產生網頁資料檔（web/data/ 裡的 files.js、pallets.js、m0~m3.js、meta.js）
@@ -38,7 +38,7 @@ def drive_service(key_file):
 
 
 def list_reports(svc, root_id, keyword):
-    """遞迴列出 root 底下所有檔名含 keyword 的 Excel / Google 試算表。"""
+    """遞迴列出 root 底下所有 Excel / Google 試算表；keyword 不是空白時，只取檔名含 keyword 的檔案。"""
     out, queue, seen = [], [root_id], set()
     fields = 'nextPageToken, files(id,name,mimeType,modifiedTime,md5Checksum,size)'
     while queue:
@@ -54,7 +54,7 @@ def list_reports(svc, root_id, keyword):
             for f in r.get('files', []):
                 if f['mimeType'] == 'application/vnd.google-apps.folder':
                     queue.append(f['id'])
-                elif keyword.upper() in f['name'].upper() and f['mimeType'] in (XLSX, XLS, GSHEET):
+                elif f['mimeType'] in (XLSX, XLS, GSHEET) and (not keyword or keyword.upper() in f['name'].upper()):
                     out.append(f)
             token = r.get('nextPageToken')
             if not token:
@@ -81,7 +81,7 @@ def download(svc, f, dest):
 
 def sync(cfg, cache_dir):
     svc = drive_service(cfg['service_account_key'])
-    files = list_reports(svc, cfg['folder_id'], cfg.get('keyword', 'FLASH_REPORT'))
+    files = list_reports(svc, cfg['folder_id'], cfg.get('keyword', ''))
     log(f'Drive 上找到 {len(files)} 個報告檔')
     idx_path = os.path.join(cache_dir, 'index.json')
     old = json.load(open(idx_path, encoding='utf-8')) if os.path.exists(idx_path) else {}
@@ -177,20 +177,26 @@ def norm_date(s):
 
 
 def build(files, out_dir):
-    file_list = sorted(files.items(), key=lambda kv: kv[1]['title'])
-    all_recs = []
-    for n, (fid, f) in enumerate(file_list):
+    file_list, all_recs, skipped = [], [], 0
+    for fid, f in sorted(files.items(), key=lambda kv: kv[1]['title']):
         try:
             recs = parse_file(f['local'])
         except Exception as e:
             log('解析失敗，略過：', f['title'], e)
             recs = []
+        if not recs:  # 沒有閃測資料（找不到 SN / PM 標題列）的 Excel 不列入
+            skipped += 1
+            continue
+        n = len(file_list)
+        file_list.append((fid, f))
         f['rows'] = len(recs)
         for r in recs:
             r['fi'] = n
             r['date'] = norm_date(r['date'])
         all_recs += recs
-    log(f'解析 {len(file_list)} 個檔案，共 {len(all_recs):,} 列')
+    log(f'掃描 {len(files)} 個 Excel，其中 {len(file_list)} 個有閃測資料（略過 {skipped} 個），共 {len(all_recs):,} 列')
+    if not file_list:
+        sys.exit('沒有任何檔案含閃測資料，網頁資料未更動')
 
     # 補櫃號（同棧板）與測試日期（同序號）
     pal_ctr = collections.defaultdict(collections.Counter)

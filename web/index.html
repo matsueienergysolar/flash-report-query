@@ -120,7 +120,7 @@ td.bad{color:var(--bad);font-weight:600}
    <table>
     <thead><tr>
      <th data-s="sn">序號</th><th data-s="pal">棧板號</th><th data-s="ctr">櫃號</th><th data-s="model">型號</th><th data-s="date">測試日期</th>
-     <th data-s="pm" class="n">Pm</th><th data-s="d" class="n">Pm-標稱</th><th data-s="voc" class="n">Voc</th><th data-s="isc" class="n">Isc</th><th data-s="ff" class="n">FF%</th>
+     <th data-s="pm" class="n">Pm</th><th data-s="d" class="n">Pm-誤差</th><th data-s="voc" class="n">Voc</th><th data-s="isc" class="n">Isc</th><th data-s="ff" class="n">FF%</th>
     </tr></thead>
     <tbody id="tb"></tbody>
    </table>
@@ -247,7 +247,7 @@ function render(){
   if(page>=pages)page=pages-1;
   const sl=r.slice(page*PER,page*PER+PER);
   $('tb').innerHTML=sl.map(i=>{const p=P[PID[i]],d=PM[i]-NOM[i],fs=FL[i].split(';');
-    return `<tr class="r" data-i="${i}"><td>${esc(SN[i])}</td><td>${esc(p.pal)}</td><td>${esc(p.ctr||'—')}</td><td>${esc(p.model)}</td><td>${esc(p.date||'—')}</td><td class="n">${PM[i].toFixed(2)}</td><td class="n${d<0?' bad':''}">${(d>=0?'+':'')+d.toFixed(2)}</td><td class="n">${VOC[i].toFixed(2)}</td><td class="n">${ISC[i].toFixed(3)}</td><td class="n">${FF[i].toFixed(2)}</td></tr>`}).join('');
+    return `<tr class="r" data-i="${i}"><td>${esc(SN[i])}</td><td>${esc(p.pal)}</td><td>${esc(p.ctr||'—')}</td><td>${esc(p.model)}</td><td>${esc(p.date||'—')}</td><td class="n">${PM[i].toFixed(2)}</td><td class="n${d>=5?' bad':''}">${(d>=0?'+':'')+d.toFixed(2)}</td><td class="n">${VOC[i].toFixed(2)}</td><td class="n">${ISC[i].toFixed(3)}</td><td class="n">${FF[i].toFixed(2)}</td></tr>`}).join('');
   $('emp').hidden=n>0;
   $('rn').textContent=n?`共 ${n.toLocaleString()} 片，顯示第 ${(page*PER+1).toLocaleString()}–${Math.min(n,page*PER+PER).toLocaleString()} 片`:'沒有符合的模組';
   $('pg').innerHTML=pages>1?`<button type="button" data-p="-1" ${page?'':'disabled'}>上一頁</button><span>${page+1} / ${pages}</span><button type="button" data-p="1" ${page<pages-1?'':'disabled'}>下一頁</button>`:'';
@@ -255,7 +255,7 @@ function render(){
 function detail(i){
   const p=P[PID[i]];
   $('dt').textContent=SN[i];
-  const rows=[['棧板號',p.pal],['櫃號',p.ctr||'—'],['型號',p.model],['測試日期',p.date||'—'],['Pm',PM[i].toFixed(3)+' W'],['Pm-標稱',(PM[i]-NOM[i]).toFixed(3)+' W'],['Voc',VOC[i].toFixed(3)+' V'],['Isc',ISC[i].toFixed(3)+' A'],['Vm',VM[i].toFixed(3)+' V'],['Im',IM[i].toFixed(3)+' A'],['FF',FF[i].toFixed(2)+' %']];
+  const rows=[['棧板號',p.pal],['櫃號',p.ctr||'—'],['型號',p.model],['測試日期',p.date||'—'],['Pm',PM[i].toFixed(3)+' W'],['Pm-誤差',(PM[i]-NOM[i]).toFixed(3)+' W'],['Voc',VOC[i].toFixed(3)+' V'],['Isc',ISC[i].toFixed(3)+' A'],['Vm',VM[i].toFixed(3)+' V'],['Im',IM[i].toFixed(3)+' A'],['FF',FF[i].toFixed(2)+' %']];
   $('dd').innerHTML=rows.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('');
   $('dfl').innerHTML=FL[i].split(';').map(x=>{const f=F[+x];return !f?'':/^https:\/\//.test(f.u)?`<li><a href="${esc(f.u)}" target="_blank" rel="noopener">${esc(f.t)}</a></li>`:`<li>${esc(f.t)}</li>`}).join('');
   $('dlg').style.display='flex';$('dx').focus();
@@ -277,7 +277,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('dlg').style.disp
 $('cp').addEventListener('click',async()=>{
   const r=cur();if(!r.length){toast('沒有可複製的結果');return}
   const max=50000,sl=r.slice(0,max);
-  const h='序號\t棧板號\t櫃號\t型號\t測試日期\tPm\tPm-標稱\tVoc\tIsc\tVm\tIm\tFF%\t報告';
+  const h='序號\t棧板號\t櫃號\t型號\t測試日期\tPm\tPm-誤差\tVoc\tIsc\tVm\tIm\tFF%\t報告';
   const txt=h+'\n'+sl.map(i=>{const p=P[PID[i]];return [SN[i],p.pal,p.ctr,p.model,p.date,PM[i].toFixed(3),(PM[i]-NOM[i]).toFixed(3),VOC[i].toFixed(3),ISC[i].toFixed(3),VM[i].toFixed(3),IM[i].toFixed(3),FF[i].toFixed(2),FL[i].split(';').map(x=>F[+x]?F[+x].t:'').join(' | ')].join('\t')}).join('\n');
   try{await navigator.clipboard.writeText(txt);toast(`已複製 ${sl.length.toLocaleString()} 片${r.length>max?'（上限 5 萬片）':''}，可直接貼到 Excel`)}catch(e){const a=$('cpa');a.value=sl.length>5000?txt.split('\n').slice(0,5001).join('\n'):txt;$('cpt').textContent=sl.length>5000?'按 Ctrl+C 複製前 5,000 片，再貼到 Excel':'按 Ctrl+C 複製，再貼到 Excel';$('cpd').style.display='flex';a.focus();a.select()}
 });

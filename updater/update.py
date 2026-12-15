@@ -37,8 +37,28 @@ def drive_service(key_file):
     return build('drive', 'v3', credentials=creds, cache_discovery=False)
 
 
+def list_all(svc, keyword):
+    """不限資料夾：列出這個帳戶「看得到」的所有 Excel / Google 試算表（我的雲端硬碟＋與我共用＋共用雲端硬碟）。"""
+    out, token = [], None
+    fields = 'nextPageToken, files(id,name,mimeType,modifiedTime,md5Checksum,size)'
+    q = "trashed=false and (" + " or ".join(f"mimeType='{m}'" for m in (XLSX, XLS, GSHEET)) + ")"
+    while True:
+        r = svc.files().list(q=q, fields=fields, pageSize=1000, pageToken=token, corpora='allDrives',
+                             supportsAllDrives=True, includeItemsFromAllDrives=True).execute()
+        for f in r.get('files', []):
+            if not keyword or keyword.upper() in f['name'].upper():
+                out.append(f)
+        token = r.get('nextPageToken')
+        if not token:
+            break
+    return out
+
+
 def list_reports(svc, root_id, keyword):
-    """遞迴列出 root 底下所有 Excel / Google 試算表；keyword 不是空白時，只取檔名含 keyword 的檔案。"""
+    """遞迴列出 root 底下所有 Excel / Google 試算表；keyword 不是空白時，只取檔名含 keyword 的檔案。
+    folder_id 填 "ALL"（或留空）時改為掃描整個雲端硬碟。"""
+    if not root_id or str(root_id).strip().upper() in ('ALL', 'MY-DRIVE', 'MYDRIVE'):
+        return list_all(svc, keyword)
     out, queue, seen = [], [root_id], set()
     fields = 'nextPageToken, files(id,name,mimeType,modifiedTime,md5Checksum,size)'
     while queue:

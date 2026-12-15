@@ -40,7 +40,7 @@ def drive_service(key_file):
 def list_all(svc, keyword):
     """不限資料夾：列出這個帳戶「看得到」的所有 Excel / Google 試算表（我的雲端硬碟＋與我共用＋共用雲端硬碟）。"""
     out, token = [], None
-    fields = 'nextPageToken, files(id,name,mimeType,modifiedTime,md5Checksum,size)'
+    fields = 'nextPageToken, files(id,name,mimeType,modifiedTime,md5Checksum,size,parents)'
     q = "trashed=false and (" + " or ".join(f"mimeType='{m}'" for m in (XLSX, XLS, GSHEET)) + ")"
     while True:
         r = svc.files().list(q=q, fields=fields, pageSize=1000, pageToken=token, corpora='allDrives',
@@ -51,7 +51,24 @@ def list_all(svc, keyword):
         token = r.get('nextPageToken')
         if not token:
             break
+    cache = {}
+    for f in out:
+        f['folder'] = folder_path(svc, (f.get('parents') or [None])[0], cache)
     return out
+
+
+def folder_path(svc, fid, cache, depth=0):
+    """把資料夾 ID 轉成「上層/下層」路徑；服務帳號看不到的上層就停止。"""
+    if not fid or depth > 8:
+        return ''
+    if fid not in cache:
+        try:
+            m = svc.files().get(fileId=fid, fields='name,parents', supportsAllDrives=True).execute()
+            up = folder_path(svc, (m.get('parents') or [None])[0], cache, depth + 1)
+            cache[fid] = (up + '/' if up else '') + m.get('name', '')
+        except Exception:
+            cache[fid] = ''
+    return cache[fid]
 
 
 def list_reports(svc, root_id, keyword):
@@ -59,8 +76,12 @@ def list_reports(svc, root_id, keyword):
     folder_id 填 "ALL"（或留空）時改為掃描整個雲端硬碟。"""
     if not root_id or str(root_id).strip().upper() in ('ALL', 'MY-DRIVE', 'MYDRIVE'):
         return list_all(svc, keyword)
-    out, queue, seen = [], [root_id], set()
-    fields = 'nextPageToken, files(id,name,mimeType,modifiedTime,md5Checksum,size)'
+    try:
+        root_name = svc.files().get(fileId=root_id, fields='name', supportsAllDrives=True).execute().get('name', '')
+    except Exception:
+        root_name = ''
+    out, queue, seen, path = [], [root_id], set(), {root_id: root_name}
+    fields = 'nextPageToken, files(id,name,mimeType,modifiedTime,md5Checksum,size,parents)'
     while queue:
         fid = queue.pop()
         if fid in seen:
@@ -74,7 +95,9 @@ def list_reports(svc, root_id, keyword):
             for f in r.get('files', []):
                 if f['mimeType'] == 'application/vnd.google-apps.folder':
                     queue.append(f['id'])
+                    path[f['id']] = (path.get(fid) + '/' if path.get(fid) else '') + f['name']
                 elif f['mimeType'] in (XLSX, XLS, GSHEET) and (not keyword or keyword.upper() in f['name'].upper()):
+                    f['folder'] = path.get(fid, '')
                     out.append(f)
             token = r.get('nextPageToken')
             if not token:
@@ -120,6 +143,7 @@ def sync(cfg, cache_dir):
                 if not os.path.exists(local):
                     continue
         new[f['id']] = dict(title=f['name'], stamp=stamp, local=local, modified=f['modifiedTime'],
+                            folder=f.get('folder', ''),
                             link=f'https://drive.google.com/file/d/{f["id"]}/view')
     for fid, o in old.items():  # Drive 上已刪除的檔案，從快取移除
         if fid not in new and os.path.exists(o['local']):
@@ -269,7 +293,7 @@ def build(files, out_dir):
             lines.append(f"{clean(r['sn'])},{r['pid']},{f3(r['pm'])},{f3(r['voc'])},{f3(r['isc'])},"
                          f"{f3(r['vm'])},{f3(r['im'])},{'' if r['ff'] is None else round(r['ff'], 2)},{fs}")
         write_js(f'm{i}.js', f'FQ_M{i}', '\n'.join(lines) + '\n')
-    write_js('files.js', 'FQ_FILES', [dict(t=f['title'], u=f['link']) for _, f in file_list])
+    write_js('files.js', 'FQ_FILES', [dict(t=f['title'], u=f['link'], p=f.get('folder', '')) for _, f in file_list])
     now = dt.datetime.now().astimezone()
     write_js('meta.js', 'FQ_META', dict(updated=now.isoformat(timespec='seconds'), v=now.strftime('%Y%m%d%H%M%S'),
                                         files=len(file_list), rows=len(all_recs), modules=len(mods),

@@ -134,6 +134,8 @@ td.bad{color:var(--bad);font-weight:600}
 #dlg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:16px;z-index:9}
 #dlg .box{background:var(--bg);border:2px solid var(--ink);max-width:640px;width:100%;max-height:90vh;overflow:auto;padding:22px}
 #dlg h2{margin:0 0 12px;font-size:22px;overflow-wrap:anywhere}
+#dlg dd.bad,#dfh b.bad{color:var(--bad);font-weight:600}
+#dfl li{margin-bottom:6px}#dfl .fp{font-size:12px;color:var(--mut);margin-top:2px;word-break:break-all}
 #dlg dl{display:grid;grid-template-columns:7em 1fr;gap:6px 12px;margin:0 0 16px;font-size:15px}
 #dlg dt{color:var(--mut)}
 #dlg dd{margin:0;overflow-wrap:anywhere}
@@ -141,7 +143,7 @@ td.bad{color:var(--bad);font-weight:600}
 #dlg a{color:var(--ink);overflow-wrap:anywhere}
 #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;font-size:14px;display:none;z-index:10}
 </style>
-<div id="dlg" role="dialog" aria-modal="true" aria-labelledby="dt"><div class="box"><h2 id="dt"></h2><dl id="dd"></dl><div style="font-size:13px;color:var(--mut);margin-bottom:6px">出現在這些報告</div><ul id="dfl"></ul><button type="button" id="dx">關閉</button></div></div>
+<div id="dlg" role="dialog" aria-modal="true" aria-labelledby="dt"><div class="box"><h2 id="dt"></h2><dl id="dd"></dl><div id="dfh" style="font-size:13px;color:var(--mut);margin-bottom:6px">出現在這些報告</div><ul id="dfl"></ul><button type="button" id="dx">關閉</button></div></div>
 <div id="cpd" role="dialog" aria-modal="true" aria-labelledby="cpt" style="position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:16px;z-index:9"><div class="box" style="background:var(--bg);border:2px solid var(--ink);max-width:720px;width:100%;padding:22px"><h2 id="cpt" style="margin:0 0 8px;font-size:20px">按 Ctrl+C 複製，再貼到 Excel</h2><p style="margin:0 0 10px;font-size:14px;color:var(--mut)">這個網站不允許網頁直接寫入剪貼簿，結果已經全選好了。</p><textarea id="cpa" readonly style="width:100%;height:260px;font:13px/1.4 monospace;border:1px solid var(--line);background:var(--bg);color:var(--ink)"></textarea><div style="margin-top:12px"><button type="button" id="cpx">關閉</button></div></div></div>
 <div id="toast"></div>
 
@@ -255,9 +257,13 @@ function render(){
 function detail(i){
   const p=P[PID[i]];
   $('dt').textContent=SN[i];
-  const rows=[['棧板號',p.pal],['櫃號',p.ctr||'—'],['型號',p.model],['測試日期',p.date||'—'],['Pm',PM[i].toFixed(3)+' W'],['Pm-誤差',(PM[i]-NOM[i]).toFixed(3)+' W'],['Voc',VOC[i].toFixed(3)+' V'],['Isc',ISC[i].toFixed(3)+' A'],['Vm',VM[i].toFixed(3)+' V'],['Im',IM[i].toFixed(3)+' A'],['FF',FF[i].toFixed(2)+' %']];
-  $('dd').innerHTML=rows.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('');
-  $('dfl').innerHTML=FL[i].split(';').map(x=>{const f=F[+x];return !f?'':/^https:\/\//.test(f.u)?`<li><a href="${esc(f.u)}" target="_blank" rel="noopener">${esc(f.t)}</a></li>`:`<li>${esc(f.t)}</li>`}).join('');
+  const rows=[['棧板號',p.pal],['櫃號',p.ctr||'—'],['型號',p.model],['測試日期',p.date||'—'],['Pm',PM[i].toFixed(3)+' W'],['Pm-誤差',((PM[i]-NOM[i])>=0?'+':'')+(PM[i]-NOM[i]).toFixed(3)+' W',(PM[i]-NOM[i])>=5],['Voc',VOC[i].toFixed(3)+' V'],['Isc',ISC[i].toFixed(3)+' A'],['Vm',VM[i].toFixed(3)+' V'],['Im',IM[i].toFixed(3)+' A'],['FF',FF[i].toFixed(2)+' %']];
+  $('dd').innerHTML=rows.map(([k,v,b])=>`<dt>${k}</dt><dd${b?' class="bad"':''}>${esc(v)}</dd>`).join('');
+  const fs=FL[i].split(';').map(x=>F[+x]).filter(Boolean),dirs=new Set(fs.map(f=>f.p||''));
+  const multi=dirs.size>1;
+  $('dfh').innerHTML=`出現在 ${fs.length} 份報告`+(fs.some(f=>f.p)?`，分布在 <b${multi?' class="bad"':''}>${dirs.size}</b> 個資料夾`+(multi?'（不同資料夾出現相同序號）':''):'');
+  $('dfl').innerHTML=fs.map(f=>{const n=/^https:\/\//.test(f.u)?`<a href="${esc(f.u)}" target="_blank" rel="noopener">${esc(f.t)}</a>`:esc(f.t);
+    return `<li>${n}${f.p?`<div class="fp">📁 ${esc(f.p)}</div>`:''}</li>`}).join('');
   $('dlg').style.display='flex';$('dx').focus();
 }
 function toast(s){const t=$('toast');t.textContent=s;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',2200)}
